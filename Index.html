@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Migraine Forecast — Calgary</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #2a2a2a; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 20px; font-family: sans-serif; }
+
+.setup { background: #333; color: #ccc; padding: 24px; border-radius: 8px; max-width: 420px; width: 100%; margin-bottom: 16px; }
+.setup h2 { color: #fff; margin-bottom: 12px; font-size: 16px; }
+.setup label { display: block; font-size: 13px; margin: 8px 0 4px; }
+.setup input { width: 100%; padding: 8px; border: 1px solid #555; background: #222; color: #fff; border-radius: 4px; font-size: 14px; font-family: monospace; }
+.setup button { margin-top: 16px; padding: 10px 24px; background: #e0dcd0; color: #000; border: none; border-radius: 4px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.setup button:hover { background: #fff; }
+.setup .note { color: #999; font-size: 11px; margin-top: 6px; }
+.msg { margin-top: 10px; font-size: 12px; padding: 6px; border-radius: 4px; }
+.msg.err { background: #422; color: #f88; }
+.msg.ok { background: #243; color: #8f8; }
+.msg.info { background: #234; color: #8cf; }
+
+.frame { background: #bbb; padding: 8px; border-radius: 4px; box-shadow: 0 4px 20px rgba(0,0,0,0.5); display: none; }
+.meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; padding: 0 2px; }
+.meta-left { color: #666; font-size: 11px; }
+.meta-right { font-size: 11px; }
+.meta-right.ok { color: #8f8; }
+.meta-right.err { color: #f88; }
+.meta-right.busy { color: #fc8; }
+
+.screen {
+width: 600px; height: 450px; background: #e0dcd0;
+font-family: ‘DejaVu Sans’, ‘Consolas’, ‘Lucida Console’, monospace;
+position: relative; overflow: hidden; cursor: pointer; user-select: none;
+}
+.header { background: #000; color: #e0dcd0; height: 54px; display: flex; align-items: center; padding: 0 9px; }
+.hdr-left { flex: 1; }
+.hdr-city { font-size: 16px; font-weight: 700; }
+.hdr-date { font-size: 13px; }
+.hdr-right { display: flex; align-items: center; gap: 6px; }
+.hdr-rl { font-size: 11px; }
+.hdr-bar { width: 50px; height: 10px; border: 1px solid #e0dcd0; }
+.hdr-bar-fill { height: 100%; background: #e0dcd0; transition: width 1s; }
+.hdr-score { font-size: 22px; font-weight: 700; }
+.hdr-tier { font-size: 14px; border: 1px solid #e0dcd0; padding: 0 5px; }
+
+.graph { height: 226px; position: relative; border-bottom: 1px solid #000; }
+.g-title { position: absolute; top: 3px; left: 6px; font-size: 11px; }
+.g-rn { position: absolute; top: 2px; right: 88px; font-size: 11px; border: 1px solid #000; padding: 0 4px; }
+.g-rl { position: absolute; top: 2px; right: 6px; font-size: 11px; background: #000; color: #e0dcd0; padding: 0 5px; }
+
+.info { height: 108px; display: flex; border-bottom: 1px solid #000; }
+.info-col { padding: 3px 8px; }
+.info-col + .info-col { border-left: 1px solid #000; }
+.col-out { flex: 0 0 200px; }
+.col-in { flex: 0 0 122px; }
+.col-sol { flex: 0 0 118px; }
+.col-rf { flex: 1; }
+.i-hdr { font-size: 11px; margin-bottom: 1px; }
+.i-big { font-size: 22px; font-weight: 700; }
+.i-sm { font-size: 12px; }
+.i-med { font-size: 15px; margin-top: 1px; }
+.i-line { font-size: 12px; line-height: 1.35; }
+.dry { font-size: 10px; background: #000; color: #e0dcd0; padding: 0 3px; margin-left: 2px; }
+.rf-grid { font-size: 12px; font-family: ‘Consolas’, monospace; line-height: 1.5; margin-top: 1px; }
+
+.footer { background: #000; color: #e0dcd0; height: 62px; padding: 3px 8px; }
+.f-label { font-size: 11px; float: left; margin-top: 1px; }
+.f-bars { display: flex; align-items: flex-end; gap: 2px; height: 20px; margin-left: 36px; }
+.f-bar { flex: 1; background: #e0dcd0; min-width: 1px; }
+.f-hours { display: flex; margin-left: 36px; }
+.f-hr { flex: 1; font-size: 10px; text-align: center; }
+.f-narr { font-size: 12px; margin-top: 1px; clear: both; }
+
+.summary-overlay {
+position: absolute; top: 54px; left: 0; right: 0; bottom: 62px;
+background: #e0dcd0; padding: 8px 12px; display: none;
+border-bottom: 1px solid #000;
+}
+.summary-overlay.show { display: block; }
+.s-title { font-size: 11px; margin-bottom: 6px; }
+.s-body { font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+</style>
+
+</head>
+<body>
+
+<div class="setup" id="setup">
+  <h2>Migraine Forecast — Calgary</h2>
+  <label>OpenWeatherMap API Key</label>
+  <input type="password" id="apikey" placeholder="paste your OWM API key">
+  <div class="note">Free tier key from openweathermap.org</div>
+  <button id="startbtn" onclick="testAndStart()">Connect</button>
+  <div id="msgbox"></div>
+</div>
+
+<div class="frame" id="display">
+<div class="meta">
+  <span class="meta-left">MigraineForecast — click display to toggle summary</span>
+  <span class="meta-right ok" id="status">Starting...</span>
+</div>
+<div class="screen" onclick="togglePage()">
+
+  <div class="header">
+    <div class="hdr-left">
+      <div class="hdr-city">Calgary, AB</div>
+      <div class="hdr-date" id="hdr-date">---</div>
+    </div>
+    <div class="hdr-right">
+      <span class="hdr-rl">RISK</span>
+      <div class="hdr-bar"><div class="hdr-bar-fill" id="hdr-bar"></div></div>
+      <span class="hdr-score" id="hdr-score">--</span>
+      <span class="hdr-tier" id="hdr-tier">---</span>
+    </div>
+  </div>
+
+  <div class="graph">
+    <div class="g-title">PRESSURE TREND (hPa)</div>
+    <div class="g-rn" id="g-rn">-- hPa</div>
+    <div class="g-rl" id="g-rl">---</div>
+    <svg id="gsv" viewBox="0 0 400 150" style="width:600px;height:225px;position:absolute;top:24px;left:0" shape-rendering="crispEdges"></svg>
+  </div>
+
+  <div class="info">
+    <div class="info-col col-out">
+      <div class="i-hdr">OUTDOOR</div>
+      <div><span class="i-big" id="ot">--</span><span class="i-sm" id="of"></span></div>
+      <div class="i-line" id="oc">---</div>
+      <div class="i-line" id="ow"></div>
+    </div>
+    <div class="info-col col-in">
+      <div class="i-hdr">INDOOR</div>
+      <div class="i-med" id="it">N/A</div>
+      <div class="i-med" id="ir">N/A</div>
+    </div>
+    <div class="info-col col-sol">
+      <div class="i-hdr">SOLAR</div>
+      <div class="i-big" id="sk">Kp --</div>
+      <div class="i-line" id="sl">---</div>
+    </div>
+    <div class="info-col col-rf">
+      <div class="i-hdr">RISK FACTORS</div>
+      <div class="rf-grid" id="rfg">Prs -- Chn --<br>Tmp -- UV  --<br>RH  -- Kp  --</div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="f-label">12H</div>
+    <div class="f-bars" id="fb"></div>
+    <div class="f-hours" id="fh"></div>
+    <div class="f-narr" id="fn">Connecting...</div>
+  </div>
+
+  <div class="summary-overlay" id="sum">
+    <div class="s-title">SUMMARY (click to return to dashboard)</div>
+    <div class="s-body" id="sb"></div>
+  </div>
+
+</div>
+</div>
+
+<script>
+const LAT = '51.05', LON = '-114.07';
+const DIRS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const PRL = 2, PRM = 4, PRH = 6, PRX = 8;
+const RL = 20, RM = 45, RH = 70;
+
+let key = '', wx = null, sol = null, pHist = [], risk = {total:0,tier:'---',narr:'Initializing...',f:{},rate:0,ar:0};
+let showing = false;
+
+function msg(txt, cls) {
+  const b = document.getElementById('msgbox');
+  b.innerHTML = `<div class="msg ${cls}">${txt}</div>`;
+}
+
+async function testAndStart() {
+  key = document.getElementById('apikey').value.trim();
+  if (!key || key.length < 20) { msg('Enter a valid API key (32 hex characters)', 'err'); return; }
+  document.getElementById('startbtn').textContent = 'Testing...';
+  document.getElementById('startbtn').disabled = true;
+  msg('Testing API key...', 'info');
+
+  try {
+    const r = await fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${LAT}&lon=${LON}&units=metric&appid=${key}`);
+    if (r.status === 401) { msg('Invalid API key. Check it and try again.', 'err'); reset(); return; }
+    if (r.status === 429) { msg('API rate limit exceeded. Wait a minute and try again.', 'err'); reset(); return; }
+    if (!r.ok) { msg(`Weather API error: HTTP ${r.status}. Try again.`, 'err'); reset(); return; }
+    const j = await r.json();
+    if (!j.main) { msg('Unexpected API response. Check your key.', 'err'); reset(); return; }
+    msg(`Connected! ${j.name}: ${Math.round(j.main.temp)}°C, ${j.weather[0].description}`, 'ok');
+    setTimeout(go, 800);
+  } catch (e) {
+    msg(`Network error: ${e.message}. Check your internet connection.`, 'err');
+    reset();
+  }
+}
+
+function reset() {
+  document.getElementById('startbtn').textContent = 'Connect';
+  document.getElementById('startbtn').disabled = false;
+}
+
+function go() {
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('display').style.display = 'block';
+  initBars();
+  updateClock();
+  setInterval(updateClock, 10000);
+  fetchAll();
+  setInterval(fetchAll, 30 * 60 * 1000);
+}
+
+async function fetchAll() {
+  st('Fetching...', 'busy');
+  let wOk = false, sOk = false;
+  try { await fetchWx(); wOk = true; } catch(e) { st('Weather: ' + e.message, 'err'); }
+  try { await fetchSol(); sOk = true; } catch(e) { /* sol failure is non-fatal */ }
+  if (wOk) {
+    calcRisk();
+    updateUI();
+    st('Updated ' + new Date().toLocaleTimeString(), 'ok');
+  }
+}
+
+async function fetchWx() {
+  const cr = await fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${LAT}&lon=${LON}&units=metric&appid=${key}`);
+  if (!cr.ok) throw new Error('HTTP ' + cr.status);
+  const cj = await cr.json();
+
+  const fr = await fetch(`https://api.openweathermap.org/data/2.5/forecast?lat=${LAT}&lon=${LON}&units=metric&cnt=5&appid=${key}`);
+  if (!fr.ok) throw new Error('Forecast HTTP ' + fr.status);
+  const fj = await fr.json();
+
+  wx = {
+    temp: cj.main.temp, fl: cj.main.feels_like, hum: cj.main.humidity,
+    pres: cj.main.pressure, ws: cj.wind.speed * 3.6, wd: cj.wind.deg || 0,
+    cond: cj.weather[0].description,
+    fc: (fj.list || []).map(f => ({
+      dt: f.dt, temp: f.main.temp, pres: f.main.pressure,
+      ws: (f.wind?.speed||0)*3.6, wd: f.wind?.deg||0, hum: f.main.humidity
+    }))
+  };
+
+  const now = Math.floor(Date.now()/1000);
+  if (!pHist.length || now - pHist[pHist.length-1].t > 300) {
+    pHist.push({t:now, p:wx.pres});
+    if (pHist.length > 48) pHist.shift();
+  }
+}
+
+async function fetchSol() {
+  const r = await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json');
+  if (!r.ok) throw new Error('SWPC HTTP ' + r.status);
+  const j = await r.json();
+  const last = j[j.length-1];
+  const kp = parseFloat(last[1]);
+  let lb = 'Very quiet';
+  if (kp>=7) lb='Strong storm'; else if(kp>=6) lb='Moderate storm';
+  else if(kp>=5) lb='Minor storm'; else if(kp>=4) lb='Active';
+  else if(kp>=3) lb='Unsettled'; else if(kp>=1) lb='Quiet';
+  sol = {kp, lb};
+}
+
+function pRate(hrs) {
+  if (pHist.length<2) return 0;
+  const now = pHist[pHist.length-1];
+  const cut = now.t - hrs*3600;
+  let old = null;
+  for (const p of pHist) { if (p.t >= cut) { old = p; break; } }
+  if (!old || old.t === now.t) return 0;
+  const dt = (now.t - old.t)/3600;
+  return dt < 0.25 ? 0 : (now.p - old.p)/dt*hrs;
+}
+
+function calcRisk() {
+  if (!wx) return;
+  const f = {};
+  const rate = pRate(6), ar = Math.abs(rate);
+
+  f.prs = ar>PRX?35 : ar>PRH?28 : ar>PRM?18 : ar>PRL?8 : 0;
+
+  const sw = wx.wd>=200 && wx.wd<=280, fw = wx.ws>30;
+  f.chn = (sw&&fw&&ar>PRL)?15 : (sw&&fw)?8 : 0;
+
+  let tMn=wx.temp, tMx=wx.temp;
+  for (const c of wx.fc) { if(c.temp<tMn) tMn=c.temp; if(c.temp>tMx) tMx=c.temp; }
+  const sw2 = tMx-tMn;
+  f.tmp = sw2>20?15 : sw2>15?12 : sw2>10?8 : sw2>5?3 : 0;
+
+  f.uv = 0;
+  f.rh = 5; // simulated ~30% indoor
+  const kp = sol?sol.kp:0;
+  f.kp = kp>=7?10 : kp>=6?8 : kp>=5?5 : kp>=4?2 : 0;
+
+  const tot = f.prs+f.chn+f.tmp+f.uv+f.rh+f.kp;
+  let tier, narr;
+  if (tot<=RL) { tier='LOW'; narr='Conditions stable'; }
+  else if (tot<=RM) { tier='MODERATE'; narr='Mild triggers present'; }
+  else if (tot<=RH) { tier='HIGH'; narr='Multiple triggers active'; }
+  else { tier='SEVERE'; narr='Strong trigger convergence'; }
+
+  if (f.prs>=28) narr = rate<0?'Pressure dropping rapidly':'Rapid pressure change';
+  else if (f.chn>=12) narr='Chinook pattern detected';
+  else if (f.rh>=7) narr='Indoor air very dry';
+  else if (f.kp>=5) narr='Geomagnetic storm (Kp '+kp+')';
+
+  risk = {total:tot, tier, narr, f, rate, ar};
+}
+
+function updateClock() {
+  const d = new Date();
+  const o = {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',hour12:true};
+  document.getElementById('hdr-date').textContent = d.toLocaleDateString('en-US',o);
+}
+
+function updateUI() {
+  if (!wx) return;
+  const $ = id => document.getElementById(id);
+
+  $('hdr-score').textContent = risk.total;
+  $('hdr-tier').textContent = risk.tier;
+  $('hdr-bar').style.width = risk.total+'%';
+
+  let rn, rl;
+  if (pHist.length<2) { rn=Math.round(wx.pres)+' hPa'; rl='STABLE'; }
+  else {
+    rn = (risk.rate>=0?'+':'')+risk.rate.toFixed(1)+' hPa/6h';
+    rl = risk.ar>PRX?'EXTREME' : risk.ar>PRH?'RAPID DROP' : risk.ar>PRM?'FAST' : risk.ar>PRL?'CHANGING' : 'STABLE';
+  }
+  $('g-rn').textContent = rn;
+  $('g-rl').textContent = rl;
+
+  $('ot').textContent = Math.round(wx.temp)+'°C';
+  $('of').textContent = ' fl '+Math.round(wx.fl)+'°C';
+  $('oc').textContent = wx.cond;
+  $('ow').textContent = DIRS[Math.round(wx.wd/22.5)%16]+' '+Math.round(wx.ws)+'km/h '+Math.round(wx.hum)+'%';
+
+  $('it').textContent = '~21°C';
+  $('ir').innerHTML = '~30%RH <span class="dry">DRY!</span>';
+
+  $('sk').textContent = 'Kp '+(sol?sol.kp:'--');
+  $('sl').textContent = sol?sol.lb:'---';
+
+  const f = risk.f;
+  $('rfg').innerHTML = `Prs ${f.prs||0} &nbsp;Chn ${f.chn||0}<br>Tmp ${f.tmp||0} &nbsp;UV  ${f.uv||0}<br>RH  ${f.rh||0} &nbsp;Kp  ${f.kp||0}`;
+  $('fn').textContent = risk.narr;
+
+  updateBars();
+  drawGraph();
+  updateSum();
+}
+
+function initBars() {
+  const fb=$('fb'), fh=$('fh');
+  fb.innerHTML=''; fh.innerHTML='';
+  const h = new Date().getHours();
+  for (let i=0;i<12;i++) {
+    const b=document.createElement('div'); b.className='f-bar'; b.style.height='4%'; b.id='b'+i; fb.appendChild(b);
+    const hr=document.createElement('div'); hr.className='f-hr';
+    let v=(h+i+1)%12; if(!v)v=12; hr.textContent=v; fh.appendChild(hr);
+  }
+}
+
+function updateBars() {
+  for(let i=0;i<12;i++){
+    const b=document.getElementById('b'+i); if(!b) continue;
+    const v=Math.max(4, risk.total + Math.sin(i*0.7)*12 + Math.cos(i*0.3)*5);
+    b.style.height=Math.min(100,Math.max(4,v))+'%';
+  }
+}
+
+function drawGraph() {
+  const s=$('gsv'); if(!wx) return;
+  const GX=30,GW=366,GY=4,GH=118;
+  const now=Math.floor(Date.now()/1000), t0=now-3*3600, t1=now+12*3600, tR=t1-t0;
+
+  let pMn=wx.pres-2, pMx=wx.pres+2;
+  for(const p of pHist){if(p.p-2<pMn)pMn=p.p-2;if(p.p+2>pMx)pMx=p.p+2;}
+  for(const f of wx.fc){if(f.pres-2<pMn)pMn=f.pres-2;if(f.pres+2>pMx)pMx=f.pres+2;}
+  let pR=pMx-pMn; if(pR<8){const m=(pMn+pMx)/2;pMn=m-4;pMx=m+4;pR=8;}
+
+  const px=t=>GX+((t-t0)/tR)*GW, py=p=>GY+(1-(p-pMn)/pR)*GH;
+  let h='';
+
+  for(let i=0;i<5;i++){
+    const p=pMx-(i*pR/4), y=GY+(i*GH/4);
+    h+=`<text x="2" y="${y+3}" font-size="8" fill="#000" font-family="monospace">${Math.round(p)}</text>`;
+    h+=`<line x1="${GX}" y1="${y}" x2="${GX+GW}" y2="${y}" stroke="#000" stroke-width="0.5" stroke-dasharray="2,4"/>`;
+  }
+  h+=`<line x1="${GX}" y1="${GY+GH}" x2="${GX+GW}" y2="${GY+GH}" stroke="#000" stroke-width="1"/>`;
+  h+=`<text x="${GX+4}" y="${GY+12}" font-size="7" fill="#000" font-family="monospace">recorded</text>`;
+  h+=`<text x="${GX+GW-48}" y="${GY+12}" font-size="7" fill="#000" font-family="monospace">forecast</text>`;
+
+  const nx=px(now);
+  h+=`<line x1="${nx}" y1="${GY}" x2="${nx}" y2="${GY+GH}" stroke="#000" stroke-width="0.7" stroke-dasharray="3,3"/>`;
+
+  const xl=['-3h','NOW','+3h','+6h','+9h','+12'];
+  for(let i=0;i<6;i++){
+    const x=GX+(i*GW/5)-8, fw=i===1?' font-weight="bold"':'', fs=i===1?'9':'8';
+    h+=`<text x="${x}" y="${GY+GH+14}" font-size="${fs}" fill="#000" font-family="monospace"${fw}>${xl[i]}</text>`;
+  }
+
+  const hp=pHist.filter(p=>p.t>=t0&&p.t<=now);
+  if(hp.length>1){
+    h+=`<polyline points="${hp.map(p=>px(p.t).toFixed(1)+','+py(p.p).toFixed(1)).join(' ')}" fill="none" stroke="#000" stroke-width="2"/>`;
+  }
+
+  h+=`<circle cx="${nx}" cy="${py(wx.pres)}" r="3" fill="#000"/>`;
+
+  const fp=wx.fc.filter(f=>f.dt>now);
+  if(fp.length){
+    let prev={x:nx,y:py(wx.pres)};
+    for(const f of fp){
+      const fx=px(f.dt),fy=py(f.pres);
+      h+=`<line x1="${prev.x.toFixed(1)}" y1="${prev.y.toFixed(1)}" x2="${fx.toFixed(1)}" y2="${fy.toFixed(1)}" stroke="#000" stroke-width="1" stroke-dasharray="5,4"/>`;
+      h+=`<circle cx="${fx.toFixed(1)}" cy="${fy.toFixed(1)}" r="2.5" fill="#000"/>`;
+      prev={x:fx,y:fy};
+    }
+  }
+
+  if(risk.ar>PRM && fp.length){
+    let loP=wx.pres,hiP=wx.pres,loX=nx;
+    for(const f of fp){if(f.pres<loP){loP=f.pres;loX=px(f.dt);}if(f.pres>hiP)hiP=f.pres;}
+    const x1=Math.min(nx,loX),x2=Math.max(nx,loX),y1=py(hiP),y2=py(loP);
+    if(x2-x1>10&&y2-y1>5){
+      h+=`<rect x="${x1}" y="${y1}" width="${x2-x1}" height="${y2-y1}" fill="none" stroke="#000" stroke-width="1" stroke-dasharray="4,3"/>`;
+      h+=`<text x="${x1}" y="${y2+10}" font-size="7" fill="#000" font-family="monospace">danger zone</text>`;
+    }
+  }
+  s.innerHTML=h;
+}
+
+function updateSum() {
+  if(!wx) return;
+  const f=risk.f, kp=sol?sol.kp:0;
+  const rate=pHist.length>=2?risk.rate:null;
+  let t=`MIGRAINE RISK: ${risk.total}/100 (${risk.tier})\n\n`;
+  t+=rate!==null?`Pressure: ${Math.round(wx.pres)} hPa, ${rate>=0?'+':''}${rate.toFixed(1)}/6h\n`
+    :`Pressure: ${Math.round(wx.pres)} hPa (building history)\n`;
+  if(f.chn>=12) t+='CHINOOK DETECTED\n';
+  else if(f.chn>=8) t+='Possible chinook developing\n';
+  t+=`Outdoor: ${Math.round(wx.temp)}°C (feels ${Math.round(wx.fl)}°C)\n`;
+  let mn=wx.temp,mx=wx.temp;
+  for(const c of wx.fc){if(c.temp<mn)mn=c.temp;if(c.temp>mx)mx=c.temp;}
+  if(mx-mn>5) t+=`Temp swing: ${Math.round(mx-mn)}°C range ahead\n`;
+  t+=`Indoor: not available (web version)\n`;
+  t+=`Geomagnetic: Kp ${kp} (${sol?sol.lb:'unknown'})\n\n`;
+  if(risk.total<=RL) t+='Conditions are favorable.\nLow trigger activity.';
+  else if(risk.total<=RM) t+='Mild triggers present.\nStay hydrated, monitor symptoms.';
+  else if(risk.total<=RH) t+='Elevated risk. Consider\npreventive medication.\nAvoid bright light.';
+  else t+='HIGH RISK. Take meds now\nif not already. Clear\nschedule if possible.';
+  $('sb').textContent=t;
+}
+
+function togglePage() { showing=!showing; $('sum').classList.toggle('show',showing); }
+function st(m,c) { const e=$('status'); e.textContent=m; e.className='meta-right '+c; }
+function $(id) { return document.getElementById(id); }
+</script>
+
+</body>
+</html>
