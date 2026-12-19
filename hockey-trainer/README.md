@@ -29,6 +29,16 @@ Options:
     python main.py --exposure 100         # lock exposure (value depends on the camera)
     python main.py --video clip.mp4       # run on a recorded clip
 
+## Raspberry Pi camera module
+
+On a Raspberry Pi with a ribbon-cable camera, use the system Python
+(`sudo apt install python3-picamera2 python3-opencv`) and run:
+
+    python main.py --picamera --width 640 --height 480 --fps 90 --exposure 4000
+
+Here `--exposure` is in microseconds; 4000 (1/250 s) freezes a moving ball but
+needs a well-lit room. A Pi 5 needs the narrower 22-pin camera cable.
+
 ## Tips
 
 - Use a ball whose colour appears nowhere else in view (bright orange, pink or yellow).

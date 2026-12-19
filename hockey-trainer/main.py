@@ -85,7 +85,31 @@ class ReactionDrill:
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
 
 
+class PiCamera:
+    """Raspberry Pi camera module (ribbon cable), wrapped to look like cv2.VideoCapture."""
+
+    def __init__(self, width: int, height: int, fps: int, exposure_us: float | None):
+        from picamera2 import Picamera2  # only available on a Raspberry Pi
+
+        controls = {"FrameRate": fps}
+        if exposure_us is not None:
+            controls.update({"AeEnable": False, "ExposureTime": int(exposure_us)})
+        self.cam = Picamera2()
+        # picamera2's "RGB888" is laid out in memory as BGR, which is what OpenCV expects.
+        self.cam.configure(self.cam.create_video_configuration(
+            main={"size": (width, height), "format": "RGB888"}, controls=controls))
+        self.cam.start()
+
+    def read(self):
+        return True, self.cam.capture_array()
+
+    def release(self) -> None:
+        self.cam.stop()
+
+
 def open_source(args):
+    if args.picamera:
+        return PiCamera(args.width, args.height, args.fps, args.exposure)
     if args.video:
         cap = cv2.VideoCapture(args.video)
     else:
@@ -110,6 +134,8 @@ def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--camera", type=int, default=0, help="webcam index (default 0)")
     p.add_argument("--video", help="use a video file instead of the webcam")
+    p.add_argument("--picamera", action="store_true",
+                   help="use a Raspberry Pi camera module; --exposure is then in microseconds")
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=720)
     p.add_argument("--fps", type=int, default=60, help="frame rate to request from the webcam")
